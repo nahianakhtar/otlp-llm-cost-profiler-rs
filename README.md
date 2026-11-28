@@ -64,21 +64,23 @@ llmprof report traces.json --prices prices.csv --csv  > report.csv
 ```
 
 Accepted inputs: OTLP JSON, JSON lines as written by the Collector `file` exporter, and raw
-OTLP protobuf request bodies. Pass `-` to read standard input.
+OTLP protobuf request bodies. Any of them may be gzip compressed (`traces.json.gz` works as is).
+Pass `-` to read standard input.
 
 ### 2b. Or receive spans live
 
 ```bash
 llmprof serve --prices prices.csv          # listens on 127.0.0.1:4318
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces
-export OTEL_EXPORTER_OTLP_COMPRESSION=none
+export OTEL_EXPORTER_OTLP_COMPRESSION=gzip   # or none; both work
 # run your app or test suite, then
 curl -s http://127.0.0.1:4318/report       # JSON
 curl -s http://127.0.0.1:4318/report.csv   # CSV
 curl -s -X POST http://127.0.0.1:4318/reset
 ```
 
-Both `application/x-protobuf` and `application/json` bodies work, so the stock Python,
+Both `application/x-protobuf` and `application/json` bodies work, with or without
+`Content-Encoding: gzip`, so the stock Python,
 Node, Go and Java exporters can point at it without a Collector. The receiver binds to
 loopback only unless you pass `--allow-remote`.
 
@@ -137,12 +139,14 @@ approximation.
 
 ## How it is tested
 
+* The gzip decoder is checked against stored, fixed and dynamic Huffman blocks, concatenated
+  members, a size cap, and every truncation point of a valid stream.
 * JSON and protobuf decoding of the same spans must produce identical calls.
 * Hand checked cost cases, including cached tokens, plus a 100,000 call sum with zero drift.
 * Every truncation point of a valid protobuf body is fed to the decoder; it must return an
   error, never panic.
 * The CLI budget gates are checked for the right exit codes.
-* The live receiver is exercised over real sockets with protobuf, JSON and a rejected gzip body.
+* The live receiver is exercised over real sockets with protobuf, JSON and a gzip body, and a corrupt gzip body.
 * CI sends spans through the official OpenTelemetry Python exporter and compares the
   reported cost with a hand calculation.
 
@@ -152,8 +156,9 @@ cargo test
 
 ## Limits
 
-* Compressed request bodies are rejected with HTTP 415. Set `OTEL_EXPORTER_OTLP_COMPRESSION=none`
-  for the exporter that talks to `llmprof`.
+* Only gzip is supported for compressed bodies. Other `Content-Encoding` values get HTTP 415.
+  Decompressed size is capped at 32 MiB per request. gzip files are capped at 256 MiB.
+  The decoder is built in, so there is still no extra dependency.
 * The receiver keeps calls in memory. It is meant for a test run or a debugging session,
   not as a long term store.
 * Cost is only as accurate as your price file.

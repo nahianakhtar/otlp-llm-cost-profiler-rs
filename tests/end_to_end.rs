@@ -211,8 +211,8 @@ fn receiver_accepts_protobuf_and_json_then_reports() {
     );
     assert!(http(&addr, jreq.as_bytes()).contains("{}"));
 
-    let gz = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: gzip\r\nContent-Length: 0\r\n\r\n";
-    assert!(http(&addr, gz.as_bytes()).starts_with("HTTP/1.1 415"));
+    let br = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: br\r\nContent-Length: 0\r\n\r\n";
+    assert!(http(&addr, br.as_bytes()).starts_with("HTTP/1.1 415"));
 
     let rep = http(&addr, b"GET /report HTTP/1.1\r\n\r\n");
     let json_part = rep.split("\r\n\r\n").nth(1).unwrap();
