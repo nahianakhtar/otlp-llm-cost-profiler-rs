@@ -1,5 +1,6 @@
 //! llmprof: exact cost, latency and prompt cache profiling for OpenTelemetry GenAI traces.
 
+pub mod gzip;
 pub mod money;
 pub mod otlp_json;
 pub mod otlp_proto;
@@ -20,6 +21,10 @@ pub fn calls_from_bytes_grouped(
     bytes: &[u8],
     group_by: Option<&str>,
 ) -> Result<Vec<LlmCall>, String> {
+    if gzip::is_gzip(bytes) {
+        let raw = gzip::decompress(bytes)?;
+        return calls_from_bytes_grouped(&raw, group_by);
+    }
     let first = bytes.iter().find(|b| !b.is_ascii_whitespace()).copied();
     let spans = match (first, std::str::from_utf8(bytes)) {
         (Some(b'{') | Some(b'['), Ok(text)) => otlp_json::parse_text(text)?,

@@ -184,6 +184,26 @@ fn http(addr: &str, req: &[u8]) -> String {
     out
 }
 
+/// Wrap bytes in a valid gzip member using one stored deflate block (bodies under 64 KiB).
+fn stored_gzip(data: &[u8]) -> Vec<u8> {
+    assert!(data.len() < 65_536);
+    let mut g = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255, 1];
+    g.extend_from_slice(&(data.len() as u16).to_le_bytes());
+    g.extend_from_slice(&(!(data.len() as u16)).to_le_bytes());
+    g.extend_from_slice(data);
+    g.extend_from_slice(&llmprof::gzip::crc32(data).to_le_bytes());
+    g.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    g
+}
+
+#[test]
+fn gzip_trace_file_matches_plain_file() {
+    let plain = llmprof::calls_from_bytes(json_doc().as_bytes()).unwrap();
+    let zipped = llmprof::calls_from_bytes(include_bytes!("fixtures/traces.json.gz")).unwrap();
+    assert_eq!(plain, zipped);
+    assert_eq!(plain.len(), 2);
+}
+
 #[test]
 fn receiver_accepts_protobuf_and_json_then_reports() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -211,14 +231,36 @@ fn receiver_accepts_protobuf_and_json_then_reports() {
     );
     assert!(http(&addr, jreq.as_bytes()).contains("{}"));
 
-    let gz = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: gzip\r\nContent-Length: 0\r\n\r\n";
-    assert!(http(&addr, gz.as_bytes()).starts_with("HTTP/1.1 415"));
+    // Gzip bodies are decoded: the stored-block wrapper and a real compressed file both work.
+    let pb = proto_doc();
+    let mut greq = format!(
+        "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+        stored_gzip(&pb).len()
+    )
+    .into_bytes();
+    greq.extend_from_slice(&stored_gzip(&pb));
+    assert!(http(&addr, &greq).starts_with("HTTP/1.1 200"));
+
+    let real = include_bytes!("fixtures/traces.json.gz");
+    let mut jgreq = format!(
+        "POST /v1/traces HTTP/1.1\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+        real.len()
+    )
+    .into_bytes();
+    jgreq.extend_from_slice(real);
+    assert!(http(&addr, &jgreq).starts_with("HTTP/1.1 200"));
+
+    // A corrupt gzip body is a 400, an unknown encoding is a 415.
+    let bad = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: gzip\r\nContent-Length: 4\r\n\r\nnope";
+    assert!(http(&addr, bad.as_bytes()).starts_with("HTTP/1.1 400"));
+    let br = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: br\r\nContent-Length: 0\r\n\r\n";
+    assert!(http(&addr, br.as_bytes()).starts_with("HTTP/1.1 415"));
 
     let rep = http(&addr, b"GET /report HTTP/1.1\r\n\r\n");
     let json_part = rep.split("\r\n\r\n").nth(1).unwrap();
     let v: serde_json::Value = serde_json::from_str(json_part).unwrap();
-    assert_eq!(v["total_calls"], 4);
-    assert_eq!(v["total_cost_usd"], "0.043000");
+    assert_eq!(v["total_calls"], 8);
+    assert_eq!(v["total_cost_usd"], "0.086000");
     assert!(http(&addr, b"GET /nope HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404"));
 }
 

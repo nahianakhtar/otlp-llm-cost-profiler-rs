@@ -109,23 +109,32 @@ pub fn handle(mut stream: TcpStream, state: &State) {
     };
     match (req.method.as_str(), req.path.as_str()) {
         ("POST", "/v1/traces") => {
-            if !req.content_encoding.is_empty() && req.content_encoding != "identity" {
-                return respond(
-                    &mut stream,
-                    415,
-                    "text/plain",
-                    b"compressed bodies are not supported; set OTEL_EXPORTER_OTLP_COMPRESSION=none",
-                );
-            }
+            let body = match req.content_encoding.as_str() {
+                "" | "identity" => req.body,
+                "gzip" | "x-gzip" => match crate::gzip::decompress(&req.body) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        return respond(&mut stream, 400, "text/plain", e.as_bytes());
+                    }
+                },
+                _ => {
+                    return respond(
+                        &mut stream,
+                        415,
+                        "text/plain",
+                        b"only gzip or identity content encodings are supported",
+                    )
+                }
+            };
             let is_json = req.content_type.starts_with("application/json");
             let parsed = if is_json {
-                std::str::from_utf8(&req.body)
+                std::str::from_utf8(&body)
                     .map_err(|e| e.to_string())
                     .and_then(otlp_json::parse_text)
             } else if req.content_type.starts_with("application/x-protobuf")
                 || req.content_type.is_empty()
             {
-                otlp_proto::parse(&req.body)
+                otlp_proto::parse(&body)
             } else {
                 return respond(
                     &mut stream,
