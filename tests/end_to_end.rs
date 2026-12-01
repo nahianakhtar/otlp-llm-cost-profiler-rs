@@ -211,14 +211,25 @@ fn receiver_accepts_protobuf_and_json_then_reports() {
     );
     assert!(http(&addr, jreq.as_bytes()).contains("{}"));
 
-    let gz = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: gzip\r\nContent-Length: 0\r\n\r\n";
-    assert!(http(&addr, gz.as_bytes()).starts_with("HTTP/1.1 415"));
+    let bad = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: gzip\r\nContent-Length: 0\r\n\r\n";
+    assert!(http(&addr, bad.as_bytes()).starts_with("HTTP/1.1 400"));
+    let br = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/json\r\nContent-Encoding: br\r\nContent-Length: 0\r\n\r\n";
+    assert!(http(&addr, br.as_bytes()).starts_with("HTTP/1.1 415"));
+
+    let gz_body = include_bytes!("fixtures/trace.json.gz");
+    let mut greq = format!(
+        "POST /v1/traces HTTP/1.1\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+        gz_body.len()
+    )
+    .into_bytes();
+    greq.extend_from_slice(gz_body);
+    assert!(http(&addr, &greq).starts_with("HTTP/1.1 200"));
 
     let rep = http(&addr, b"GET /report HTTP/1.1\r\n\r\n");
     let json_part = rep.split("\r\n\r\n").nth(1).unwrap();
     let v: serde_json::Value = serde_json::from_str(json_part).unwrap();
-    assert_eq!(v["total_calls"], 4);
-    assert_eq!(v["total_cost_usd"], "0.043000");
+    assert_eq!(v["total_calls"], 6);
+    assert_eq!(v["total_cost_usd"], "0.064500");
     assert!(http(&addr, b"GET /nope HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404"));
 }
 
@@ -305,4 +316,43 @@ fn cli_group_by_flag() {
     assert!(text.contains("summarize") && text.contains("(none)"));
     assert!(text.contains("total cost $10.500000"));
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn gzip_decodes_stored_fixed_and_dynamic_blocks() {
+    use llmprof::gzip::decompress;
+    let dynamic = decompress(include_bytes!("fixtures/dynamic.gz"), 1 << 20).unwrap();
+    assert_eq!(dynamic.len(), 6380);
+    assert!(dynamic.starts_with(b"{\"resourceSpans\""));
+    assert_eq!(
+        decompress(include_bytes!("fixtures/stored.gz"), 1 << 20)
+            .unwrap()
+            .len(),
+        300
+    );
+    assert_eq!(
+        decompress(include_bytes!("fixtures/fixed.gz"), 1 << 20).unwrap(),
+        b"abcabcabc"
+    );
+}
+
+#[test]
+fn gzip_rejects_corruption_and_oversize_without_panicking() {
+    use llmprof::gzip::decompress;
+    let good = include_bytes!("fixtures/dynamic.gz");
+    assert!(decompress(good, 1000).unwrap_err().contains("too large"));
+    let mut flipped = good.to_vec();
+    flipped[200] ^= 0x55;
+    assert!(decompress(&flipped, 1 << 20).is_err());
+    for cut in 0..good.len() {
+        assert!(decompress(&good[..cut], 1 << 20).is_err());
+    }
+}
+
+#[test]
+fn gzipped_trace_file_reports_same_calls_as_plain() {
+    let plain = llmprof::calls_from_bytes(include_bytes!("fixtures/trace.json")).unwrap();
+    let zipped = llmprof::calls_from_bytes(include_bytes!("fixtures/trace.json.gz")).unwrap();
+    assert_eq!(plain.len(), 2);
+    assert_eq!(plain, zipped);
 }

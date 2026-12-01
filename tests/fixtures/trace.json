@@ -1,0 +1,18 @@
+{"resourceSpans":[{"resource":{"attributes":[]},"scopeSpans":[{"scope":{"name":"t"},"spans":[
+      {"name":"chat acme-large","startTimeUnixNano":"1000000000","endTimeUnixNano":"3500000000",
+       "attributes":[
+        {"key":"gen_ai.provider.name","value":{"stringValue":"acme"}},
+        {"key":"gen_ai.request.model","value":{"stringValue":"acme-large"}},
+        {"key":"gen_ai.usage.input_tokens","value":{"intValue":"12000"}},
+        {"key":"gen_ai.usage.output_tokens","value":{"intValue":800}},
+        {"key":"gen_ai.usage.cache_read.input_tokens","value":{"intValue":"10000"}},
+        {"key":"gen_ai.response.time_to_first_chunk","value":{"doubleValue":0.5}}]},
+      {"name":"chat acme-small","startTimeUnixNano":"0","endTimeUnixNano":"400000000",
+       "status":{"code":2},
+       "attributes":[
+        {"key":"gen_ai.system","value":{"stringValue":"acme"}},
+        {"key":"gen_ai.response.model","value":{"stringValue":"acme-small-2"}},
+        {"key":"gen_ai.usage.prompt_tokens","value":{"intValue":"1000"}},
+        {"key":"gen_ai.usage.completion_tokens","value":{"intValue":"200"}}]},
+      {"name":"db query","startTimeUnixNano":"0","endTimeUnixNano":"5","attributes":[]}
+    ]}]}]}
