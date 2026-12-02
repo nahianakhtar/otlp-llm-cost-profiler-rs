@@ -73,15 +73,15 @@ OTLP protobuf request bodies. Pass `-` to read standard input.
 ```bash
 llmprof serve --prices prices.csv          # listens on 127.0.0.1:4318
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces
-export OTEL_EXPORTER_OTLP_COMPRESSION=none
 # run your app or test suite, then
 curl -s http://127.0.0.1:4318/report       # JSON
 curl -s http://127.0.0.1:4318/report.csv   # CSV
 curl -s -X POST http://127.0.0.1:4318/reset
 ```
 
-Both `application/x-protobuf` and `application/json` bodies work, so the stock Python,
-Node, Go and Java exporters can point at it without a Collector. The receiver binds to
+Both `application/x-protobuf` and `application/json` bodies work, with or without
+`Content-Encoding: gzip`, so the stock Python, Node, Go and Java exporters, and the Collector
+`otlphttp` exporter (which compresses with gzip by default), can point at it. The receiver binds to
 loopback only unless you pass `--allow-remote`.
 
 ### Split cost by feature, agent or operation
@@ -144,7 +144,9 @@ approximation.
 * Every truncation point of a valid protobuf body is fed to the decoder; it must return an
   error, never panic.
 * The CLI budget gates are checked for the right exit codes.
-* The live receiver is exercised over real sockets with protobuf, JSON and a rejected gzip body.
+* The live receiver is exercised over real sockets with protobuf, JSON and gzip bodies. The
+  built in gzip decoder is checked against stored, fixed and dynamic Huffman blocks, a
+  checksum failure, an output size cap and every truncation point.
 * CI sends spans through the official OpenTelemetry Python exporter and compares the
   reported cost with a hand calculation.
 
@@ -154,8 +156,8 @@ cargo test
 
 ## Limits
 
-* Compressed request bodies are rejected with HTTP 415. Set `OTEL_EXPORTER_OTLP_COMPRESSION=none`
-  for the exporter that talks to `llmprof`.
+* Only gzip request bodies are decoded. Other encodings (zstd, snappy, deflate) get HTTP 415;
+  set `OTEL_EXPORTER_OTLP_COMPRESSION` to `gzip` or `none`. A decompressed body is capped at 32 MiB.
 * The receiver keeps calls in memory. It is meant for a test run or a debugging session,
   not as a long term store.
 * Cost is only as accurate as your price file.

@@ -1,5 +1,6 @@
 //! llmprof: exact cost, latency and prompt cache profiling for OpenTelemetry GenAI traces.
 
+pub mod gzip;
 pub mod money;
 pub mod otlp_json;
 pub mod otlp_proto;

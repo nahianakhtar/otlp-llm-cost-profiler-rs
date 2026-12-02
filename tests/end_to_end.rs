@@ -211,8 +211,10 @@ fn receiver_accepts_protobuf_and_json_then_reports() {
     );
     assert!(http(&addr, jreq.as_bytes()).contains("{}"));
 
-    let gz = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: gzip\r\nContent-Length: 0\r\n\r\n";
-    assert!(http(&addr, gz.as_bytes()).starts_with("HTTP/1.1 415"));
+    let bad_gz = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: gzip\r\nContent-Length: 0\r\n\r\n";
+    assert!(http(&addr, bad_gz.as_bytes()).starts_with("HTTP/1.1 400"));
+    let zstd = "POST /v1/traces HTTP/1.1\r\nContent-Type: application/x-protobuf\r\nContent-Encoding: zstd\r\nContent-Length: 0\r\n\r\n";
+    assert!(http(&addr, zstd.as_bytes()).starts_with("HTTP/1.1 415"));
 
     let rep = http(&addr, b"GET /report HTTP/1.1\r\n\r\n");
     let json_part = rep.split("\r\n\r\n").nth(1).unwrap();
@@ -305,4 +307,46 @@ fn cli_group_by_flag() {
     assert!(text.contains("summarize") && text.contains("(none)"));
     assert!(text.contains("total cost $10.500000"));
     std::fs::remove_dir_all(&dir).ok();
+}
+
+const JSON_DOC_GZ: &str = concat!(
+    "1f8b0800000000000203a5944b6ec2301086f73d45e47588425aa48a4374d3c7a6429171a6c122b6537b8c8a90efde89",
+    "1b28458180ea2c22cfe39bb1e74f76cc8233de0a786eb9766cfebe3b58d87cc738a2954b8fd0b91621654e98f628366e",
+    "bb40cd15bd19b22ea677df25711d9c62c531e142c1a4e1b6064691c82dbe4805af5a7e3d716d286a9aef170580ae4edc",
+    "f7b35f775f20f9dbe6de4a85d7b0a5941a74c965d65ab39115d82cb693b20d6f7cecdd51b2aedf7eb6ac6b9085909ec3",
+    "58f8f4e03053a682e632a63fe7059877bc864cead66389660d746f4744a9718f9b16dd894749c6e318ea31cf4731828b",
+    "1594167875556ff9486fa4a8d6680719d22c89557e48ebb0142bafd7c7cccaf865033d36cf66212c0ed0011539c59be6",
+    "8c8a86c5f330a01dca46efbaf28226cae645b851576eeb10d47f04d5dfce358a8a679e14e34a20b5abf68ac18d930481",
+    "1a4069f4655a11610313ab96097d32767bd3a866643df9fb44ee2274cf3722b90c11b8040000",
+);
+
+fn unhex(s: &str) -> Vec<u8> {
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn receiver_accepts_gzip_bodies() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let state = Arc::new(State {
+        calls: Mutex::new(Vec::new()),
+        prices: PriceTable::parse(PRICES).unwrap(),
+    });
+    let st = Arc::clone(&state);
+    std::thread::spawn(move || serve_listener(listener, st));
+
+    let body = unhex(JSON_DOC_GZ);
+    let mut req = format!(
+        "POST /v1/traces HTTP/1.1\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    req.extend_from_slice(&body);
+    assert!(http(&addr, &req).starts_with("HTTP/1.1 200"));
+
+    let rep = http(&addr, b"GET /report HTTP/1.1\r\n\r\n");
+    let v: serde_json::Value = serde_json::from_str(rep.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(v["total_calls"], 2);
 }
