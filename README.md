@@ -123,7 +123,7 @@ instead of showing up on next month's invoice.
 | `gen_ai.usage.input_tokens` (or `prompt_tokens`) | input cost |
 | `gen_ai.usage.output_tokens` (or `completion_tokens`) | output cost, decode speed |
 | `gen_ai.usage.cache_read.input_tokens` | cache cost, cache hit ratio |
-| `gen_ai.usage.cache_creation.input_tokens` | cache write cost |
+| `gen_ai.usage.cache_write.input_tokens` (or older `cache_creation.input_tokens`) | cache write cost |
 | `gen_ai.usage.reasoning.output_tokens` | reported separately |
 | `gen_ai.response.time_to_first_chunk` | TTFC quantiles, decode speed |
 | span start and end time | latency quantiles |

@@ -306,3 +306,30 @@ fn cli_group_by_flag() {
     assert!(text.contains("total cost $10.500000"));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn cache_write_reads_new_and_old_attribute_names() {
+    let doc = |key: &str| {
+        format!(
+            r#"{{"resourceSpans":[{{"scopeSpans":[{{"spans":[{{"name":"chat","startTimeUnixNano":"0","endTimeUnixNano":"1000000",
+            "attributes":[
+             {{"key":"gen_ai.request.model","value":{{"stringValue":"acme-large"}}}},
+             {{"key":"gen_ai.usage.input_tokens","value":{{"intValue":"1000"}}}},
+             {{"key":"gen_ai.usage.output_tokens","value":{{"intValue":"0"}}}},
+             {{"key":"{key}","value":{{"intValue":"400"}}}}]}}]}}]}}]}}"#
+        )
+    };
+    let prices = PriceTable::parse(PRICES).unwrap();
+    let mut costs = Vec::new();
+    for key in [
+        "gen_ai.usage.cache_write.input_tokens",
+        "gen_ai.usage.cache_creation.input_tokens",
+    ] {
+        let calls = llmprof::calls_from_bytes(doc(key).as_bytes()).unwrap();
+        assert_eq!(calls[0].cache_write_tokens, 400, "{key}");
+        costs.push(call_cost(&calls[0], &prices).unwrap());
+    }
+    // 600 plain input at $3 + 400 cache write at $3.75 per million = $0.003300.
+    assert_eq!(costs[0], 3_300_000_000);
+    assert_eq!(costs[0], costs[1]);
+}
